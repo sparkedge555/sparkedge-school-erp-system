@@ -1,0 +1,236 @@
+/* ==========================================================================
+   Mobile / Responsive Layer
+   --------------------------------------------------------------------------
+   This file is loaded AFTER App.css and only ADDS rules — it never edits
+   or removes anything from App.css. Every rule below lives inside a
+   max-width media query (or targets brand-new classes introduced by
+   MobileSidebar.jsx), so nothing here changes how the app looks on a
+   normal desktop screen. Its only job is to make the existing design
+   actually usable on phones and small tablets.
+   ========================================================================== */
+
+/* ---------------- Global safety net ---------------- */
+img, svg { max-width: 100%; }
+
+/* `overflow-x: hidden` used to be set globally here (on html/body/#root,
+   with no media query) to stop the mobile drawer/overlay from ever causing
+   horizontal scroll. That's a mobile-only problem, but the fix wasn't
+   scoped to mobile — and per the CSS overflow spec, setting overflow-x to
+   anything but `visible` forces the *other* axis (overflow-y) to compute
+   as `auto` too, which turns html/body/#root into scroll containers. That
+   silently broke `position: sticky` on the dashboard sidebar (App.css
+   `.sidebar`) on ALL screen sizes, including desktop: the sidebar's
+   nearest "scrolling ancestor" became one of these non-visibly-scrolling
+   boxes instead of the real page scroll, so it just scrolled away with
+   the rest of the page instead of staying put. Moving it inside this
+   tablet-and-below media query keeps the original mobile fix while
+   leaving desktop's sticky sidebar working as intended. */
+@media (max-width: 1024px) {
+  html, body { overflow-x: hidden; }
+  #root { overflow-x: hidden; }
+}
+
+/* ---------------- Hamburger button (mobile nav toggle) ---------------- */
+.mobile-nav-btn {
+  display: none;
+  position: fixed;
+  top: 14px;
+  left: 14px;
+  z-index: 1002;
+  width: 42px;
+  height: 42px;
+  border-radius: 10px;
+  border: 1px solid var(--border, #262d40);
+  background: var(--surface, #141826);
+  box-shadow: var(--shadow-pop, 0 20px 50px -18px rgba(0, 0, 0, 0.65));
+  cursor: pointer;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 0;
+}
+.mobile-nav-btn span {
+  display: block;
+  width: 18px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--text, #eef0fa);
+  transition: transform 0.2s ease, opacity 0.2s ease;
+}
+.mobile-nav-btn[aria-expanded="true"] span:nth-child(1) { transform: translateY(6px) rotate(45deg); }
+.mobile-nav-btn[aria-expanded="true"] span:nth-child(2) { opacity: 0; }
+.mobile-nav-btn[aria-expanded="true"] span:nth-child(3) { transform: translateY(-6px) rotate(-45deg); }
+
+/* ---------------- Overlay behind the open drawer ---------------- */
+.mobile-nav-overlay {
+  display: none;
+}
+
+/* ---------------- Sidebar drawer wrapper ---------------- */
+.sidebar-drawer { display: contents; }
+
+body.mobile-nav-locked { overflow: hidden; }
+
+/* ==========================================================================
+   Tablet & below (<=1024px): tighten up spacing a little
+   ========================================================================== */
+@media (max-width: 1024px) {
+  .sidebar { width: 230px; }
+  .main-content { padding: 24px 22px 50px; }
+}
+
+/* ==========================================================================
+   Mobile shell (<=900px): sidebar becomes a slide-in drawer
+   ========================================================================== */
+@media (max-width: 900px) {
+  .mobile-nav-btn { display: flex; }
+
+  .mobile-nav-overlay.is-visible {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(4, 5, 9, 0.6);
+    backdrop-filter: blur(2px);
+    z-index: 1000;
+  }
+
+  /* Overrides the existing ".sidebar { display: none }" rule from
+     App.css with higher-specificity, mobile-only selectors so the
+     drawer can be shown/hidden by the .is-open class instead. */
+  .sidebar-drawer .sidebar {
+    display: flex !important;
+    position: fixed;
+    top: 0;
+    left: 0;
+    height: 100vh;
+    width: 78vw;
+    max-width: 300px;
+    z-index: 1001;
+    transform: translateX(-100%);
+    transition: transform 0.25s ease;
+    box-shadow: var(--shadow-pop, 0 20px 50px -18px rgba(0, 0, 0, 0.65));
+  }
+  .sidebar-drawer.is-open .sidebar {
+    transform: translateX(0);
+  }
+
+  .app-shell { display: block; }
+  .main-content { max-width: 100%; padding: 70px 16px 50px; }
+
+  .grid-2, .grid-3, .grid-4 { grid-template-columns: 1fr; }
+}
+
+/* ==========================================================================
+   Navbar (<=760px): stack title and user actions
+   ========================================================================== */
+@media (max-width: 760px) {
+  .navbar {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 14px;
+  }
+  .navbar h1 { font-size: 19px; }
+  .navbar > div:last-child {
+    width: 100%;
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
+  .navbar .user-chip { font-size: 12px; padding: 6px 12px 6px 6px; }
+  .navbar .btn.secondary { padding: 8px 12px; }
+}
+
+/* ==========================================================================
+   Cards, headers, filter bars (<=640px)
+   ========================================================================== */
+@media (max-width: 640px) {
+  .card { padding: 16px; margin-bottom: 14px; }
+  .card-header { flex-direction: column; align-items: stretch; }
+  .card-header > * { width: 100%; }
+
+  .section-title { font-size: 17px; }
+
+  .filter-bar { padding: 12px; gap: 10px; }
+  .filter-bar-field { flex: 1 1 100%; min-width: 0; }
+  .filter-bar-field.wide { flex-basis: 100%; }
+  .filter-bar-actions { width: 100%; }
+  .filter-bar-actions .btn { width: 100%; justify-content: center; }
+
+  .stat-card { flex-direction: row; }
+  .stat-card .value { font-size: 22px; }
+
+  .list-item {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .activity-item { gap: 10px; }
+  .mini-bar-row .mini-bar-label { flex-basis: 74px; }
+
+  .class-card .class-card-top { flex-wrap: wrap; gap: 8px; }
+}
+
+/* ==========================================================================
+   Buttons & touch targets (<=640px): comfortable tap sizes
+   ========================================================================== */
+@media (max-width: 640px) {
+  .btn { min-height: 42px; }
+  .btn.sm { min-height: 36px; }
+  .icon-btn { width: 38px; height: 38px; }
+  .sidebar nav a { min-height: 42px; }
+
+  /* Buttons stacked directly one after another (action rows) go
+     full-width and wrap instead of overflowing the viewport. */
+  .card-header .btn + .btn { margin-top: 8px; }
+}
+
+/* ==========================================================================
+   Forms (<=640px): avoid iOS auto-zoom, comfortable spacing
+   ========================================================================== */
+@media (max-width: 640px) {
+  .form-group input,
+  .form-group select,
+  .form-group textarea {
+    font-size: 16px;
+    padding: 11px 12px;
+  }
+  .grid.grid-2[style], .grid.grid-3[style] { max-width: 100% !important; }
+}
+
+/* ==========================================================================
+   Tables (<=640px): smaller type, smoother native scroll
+   ========================================================================== */
+@media (max-width: 640px) {
+  .table-wrap { -webkit-overflow-scrolling: touch; }
+  table { font-size: 12.5px; }
+  th, td { padding: 9px 10px; white-space: nowrap; }
+}
+
+/* ==========================================================================
+   Auth / login pages (<=520px)
+   ========================================================================== */
+@media (max-width: 520px) {
+  .auth-page { padding: 14px; }
+  .auth-box { padding: 28px 20px 22px; max-width: 100%; }
+  .auth-brand strong { font-size: 16px; }
+
+  .login-hub { padding: 40px 16px; }
+  .login-hub h1 { font-size: 24px; }
+  .login-hub-brand img { width: 44px; height: 44px; }
+  .portal-card { padding: 22px 18px; }
+
+  .guide-hero { padding: 20px 18px; }
+  .guide-hero h2 { font-size: 20px; flex-wrap: wrap; }
+  .guide-step { gap: 10px; }
+}
+
+/* ==========================================================================
+   Very small phones (<=380px): last bit of breathing room
+   ========================================================================== */
+@media (max-width: 380px) {
+  .main-content { padding: 66px 12px 40px; }
+  .card { padding: 13px; }
+  .navbar h1 { font-size: 17px; }
+  .stat-card .value { font-size: 19px; }
+  .btn { padding: 9px 14px; font-size: 13px; }
+}

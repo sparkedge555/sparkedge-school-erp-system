@@ -1,0 +1,19 @@
+User-agent: *
+Allow: /
+Allow: /about
+Allow: /admission
+Allow: /fee
+Allow: /notice
+Allow: /contact
+Allow: /privacy
+Allow: /terms
+
+Disallow: /owner/
+Disallow: /teacher/
+Disallow: /student/
+Disallow: /login
+Disallow: /unauthorized
+Disallow: /pay/
+Disallow: /dashboard
+
+Sitemap: /sitemap.xml

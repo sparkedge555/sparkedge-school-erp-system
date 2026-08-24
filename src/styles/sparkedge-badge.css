@@ -1,0 +1,238 @@
+/* ==========================================================================
+   SparkEdge branding trigger + marketing popup card
+   --------------------------------------------------------------------------
+   Purely additive, new classes only — safe to load globally alongside
+   both the dark ERP theme and the light public-site theme. Colors are
+   hardcoded (not theme variables) on purpose, so this looks identical and
+   correct no matter which page it's dropped into.
+   ========================================================================== */
+
+.sparkedge-trigger {
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: rgba(124, 108, 255, 0.4);
+  text-underline-offset: 2px;
+  transition: color 0.15s ease, text-decoration-color 0.15s ease;
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  font-weight: 700;
+}
+.sparkedge-trigger:hover {
+  color: #8f7fff;
+  text-decoration-color: #8f7fff;
+}
+
+.sparkedge-modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(9, 10, 18, 0.6);
+  backdrop-filter: blur(3px);
+  z-index: 4000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  animation: sparkedgeFadeIn 0.18s ease;
+}
+
+.sparkedge-modal-card {
+  position: relative;
+  width: 100%;
+  max-width: 400px;
+  overflow: hidden;
+  background: linear-gradient(160deg, #1e1938, #0e0b1f 55%, #120c28 100%);
+  border: 1px solid transparent;
+  background-clip: padding-box;
+  border-radius: 24px;
+  padding: 34px 28px 26px;
+  box-shadow:
+    0 40px 100px -24px rgba(20, 10, 60, 0.75),
+    0 0 0 1px rgba(140, 120, 255, 0.28),
+    0 0 60px -10px rgba(124, 108, 255, 0.25) inset;
+  color: #f1eeff;
+  animation: sparkedgePopIn 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.sparkedge-modal-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  background: linear-gradient(135deg, rgba(140, 120, 255, 0.9), rgba(34, 211, 238, 0.5), rgba(140, 120, 255, 0.1));
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+}
+
+.sparkedge-modal-glow {
+  position: absolute;
+  top: -80px;
+  right: -60px;
+  width: 220px;
+  height: 220px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(124, 108, 255, 0.5), transparent 70%);
+  filter: blur(10px);
+  pointer-events: none;
+  animation: sparkedgeGlowPulse 4s ease-in-out infinite;
+}
+
+.sparkedge-modal-ribbon {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 12px;
+  border-radius: 30px;
+  background: linear-gradient(135deg, rgba(124, 108, 255, 0.22), rgba(34, 211, 238, 0.16));
+  border: 1px solid rgba(140, 120, 255, 0.4);
+  color: #c9c0ff;
+  font-size: 10.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  margin-bottom: 16px;
+}
+.sparkedge-modal-ribbon svg { color: #ffd66b; }
+
+@keyframes sparkedgeFadeIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes sparkedgePopIn {
+  from { opacity: 0; transform: translateY(14px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes sparkedgeGlowPulse {
+  0%, 100% { opacity: 0.5; transform: scale(1); }
+  50% { opacity: 0.85; transform: scale(1.12); }
+}
+
+.sparkedge-modal-close {
+  position: absolute;
+  top: 14px; right: 14px;
+  width: 30px; height: 30px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  background: rgba(255, 255, 255, 0.06);
+  color: #cfc9ff;
+  cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.sparkedge-modal-close:hover { background: rgba(255, 255, 255, 0.14); color: #fff; }
+
+.sparkedge-modal-brand {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 18px;
+}
+.sparkedge-modal-logo {
+  width: 48px; height: 48px;
+  border-radius: 14px;
+  display: flex; align-items: center; justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 10px 26px -6px rgba(124, 108, 255, 0.7), 0 0 0 1px rgba(140, 120, 255, 0.3);
+  animation: sparkedgeLogoFloat 3.5s ease-in-out infinite;
+}
+.sparkedge-modal-logo img { width: 100%; height: 100%; display: block; border-radius: 14px; }
+@keyframes sparkedgeLogoFloat {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-3px); }
+}
+.sparkedge-modal-brand strong {
+  display: block;
+  font-size: 18.5px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  background: linear-gradient(135deg, #ffffff, #c9c0ff);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.sparkedge-modal-brand span {
+  display: block;
+  font-size: 11.5px;
+  color: #a99cff;
+  margin-top: 3px;
+}
+
+.sparkedge-modal-tagline {
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: #d8d3f5;
+  margin: 0 0 16px;
+}
+
+.sparkedge-modal-points {
+  list-style: none;
+  margin: 0 0 22px;
+  padding: 14px 16px;
+  display: grid;
+  gap: 10px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 14px;
+}
+.sparkedge-modal-points li {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  font-size: 12.5px;
+  color: #d8d3f5;
+  font-weight: 500;
+}
+.sparkedge-modal-points svg {
+  color: #2dd4a7;
+  flex-shrink: 0;
+  margin-top: 1px;
+  filter: drop-shadow(0 0 6px rgba(45, 212, 167, 0.6));
+}
+
+.sparkedge-modal-actions {
+  display: grid;
+  gap: 10px;
+}
+.sparkedge-modal-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px 16px;
+  border-radius: 30px;
+  font-size: 13.5px;
+  font-weight: 700;
+  text-decoration: none;
+  transition: transform 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease, filter 0.15s ease;
+}
+.sparkedge-modal-btn:hover { transform: translateY(-2px); filter: brightness(1.06); }
+.sparkedge-modal-btn:active { transform: translateY(0); }
+.sparkedge-modal-btn-whatsapp {
+  background: linear-gradient(135deg, #29e075, #1eb95a);
+  color: #06210f;
+  box-shadow: 0 12px 28px -8px rgba(37, 211, 102, 0.6);
+}
+.sparkedge-modal-btn-site {
+  background: linear-gradient(135deg, rgba(140, 120, 255, 0.18), rgba(34, 211, 238, 0.1));
+  border: 1px solid rgba(140, 120, 255, 0.45);
+  color: #f1eeff;
+  box-shadow: 0 10px 24px -10px rgba(124, 108, 255, 0.4);
+}
+.sparkedge-modal-btn-site:hover { background: linear-gradient(135deg, rgba(140, 120, 255, 0.28), rgba(34, 211, 238, 0.16)); }
+
+.sparkedge-modal-copyright {
+  position: relative;
+  margin: 20px 0 0;
+  text-align: center;
+  font-size: 11px;
+  color: #766fa6;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+@media (max-width: 420px) {
+  .sparkedge-modal-card { padding: 28px 20px 22px; }
+}

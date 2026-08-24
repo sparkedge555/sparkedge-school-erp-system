@@ -1,0 +1,372 @@
+rules_version = '2';
+
+// ============================================================
+// FIRESTORE SECURITY RULES — School ERP
+// Roles are stored as a custom claim on the Firebase Auth token:
+//   role: "owner" | "admin" | "teacher" | "student"
+// Custom claims are set server-side only, via the
+// netlify/functions/set-user-role.js function (uses firebase-admin).
+// ============================================================
+
+function isSignedIn() {
+  return request.auth != null;
+}
+
+function role() {
+  return isSignedIn() ? request.auth.token.role : null;
+}
+
+function isOwner() {
+  return role() == 'owner';
+}
+
+function isAdmin() {
+  return role() == 'owner' || role() == 'admin';
+}
+
+function isTeacher() {
+  return role() == 'teacher';
+}
+
+function isStudent() {
+  return role() == 'student';
+}
+
+function isSelf(uid) {
+  return isSignedIn() && request.auth.uid == uid;
+}
+
+// ------------------------------------------------------------------
+// Per-user permission overrides (Staff Permissions page / utils/roles.js
+// PERMISSIONS + can()). Mirrors netlify/functions/utils/firebaseAdmin.js's
+// hasPermission() — same idea, just expressed in rules syntax: an explicit
+// override on users/{uid}.permissions always wins over the role default,
+// so the owner can grant (or revoke) a specific capability for one person
+// without changing their account role. Without this, a permission granted
+// on the Staff Permissions page would update the UI but every matching
+// Firestore write would still be rejected here based on role alone.
+// ------------------------------------------------------------------
+function myOverrides() {
+  return isSignedIn()
+    ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('permissions', {})
+    : {};
+}
+
+// `defaultRoles` is the same role list as this key's entry in the frontend
+// PERMISSIONS matrix (utils/roles.js). Owner always passes, matching the
+// Staff Permissions page note that nothing there affects the owner account.
+function hasPerm(key, defaultRoles) {
+  return isOwner()
+    || (isSignedIn()
+        && ((key in myOverrides()) ? (myOverrides()[key] == true) : (role() in defaultRoles)));
+}
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------------- USERS ----------------
+    // One profile doc per auth user, doc id == uid
+    match /users/{uid} {
+      allow read: if isSelf(uid) || isAdmin() || isTeacher();
+      allow create: if isAdmin(); // accounts are provisioned by owner/admin via Netlify function
+      // The `permissions` field (per-user overrides of the default role
+      // permission matrix — see Staff Permissions page / utils/roles.js) is
+      // deliberately owner-only: an admin must NOT be able to grant itself
+      // (or another admin) extra access by editing its own record.
+      allow update: if isOwner()
+                    || (isAdmin() && !('permissions' in request.resource.data.diff(resource.data).affectedKeys()))
+                    || (isSelf(uid)
+                        && !('role' in request.resource.data.diff(resource.data).affectedKeys())
+                        && !('permissions' in request.resource.data.diff(resource.data).affectedKeys()));
+      allow delete: if isOwner();
+    }
+
+    // ---------------- STUDENTS ----------------
+    match /students/{studentId} {
+      allow read: if isAdmin() || isTeacher() || (isStudent() && studentId == request.auth.uid);
+      allow create, update, delete: if hasPerm('MANAGE_STUDENTS', ['owner', 'admin']);
+    }
+
+    // ---------------- ADMISSIONS (applications before becoming a student) ----------------
+    match /admissions/{admissionId} {
+      allow read: if hasPerm('MANAGE_ADMISSIONS', ['owner', 'admin']);
+      allow create: if isAdmin() || isSignedIn(); // public admission form allowed while signed in anonymously/parent account
+      allow update, delete: if hasPerm('MANAGE_ADMISSIONS', ['owner', 'admin']);
+    }
+
+    // ---------------- TEACHERS ----------------
+    match /teachers/{teacherId} {
+      allow read: if isAdmin() || (isTeacher() && (teacherId == request.auth.uid || hasPerm('MANAGE_TEACHERS', ['owner', 'admin']))) || isStudent();
+      allow create, update, delete: if hasPerm('MANAGE_TEACHERS', ['owner', 'admin']);
+    }
+
+    // ---------------- TEACHER SALARIES (owner-eyes-only) ----------------
+    // Deliberately a *separate* collection from /teachers — Firestore rules
+    // can't hide individual fields within a document, and /teachers is
+    // readable by admin, the teacher themselves, and students. Salary must
+    // only ever be visible on the owner's own portal.
+    match /teacherSalaries/{teacherId} {
+      allow read, write: if isOwner();
+    }
+
+    // ---------------- CLASSES / SECTIONS ----------------
+    match /classes/{classId} {
+      // Public so the marketing site's /fee page can label fee rows with
+      // class names without requiring login — classes only ever contain
+      // a name/sections/subjects list, nothing sensitive.
+      allow read: if true;
+      allow write: if hasPerm('MANAGE_CLASSES', ['owner', 'admin']);
+    }
+
+    // ---------------- FEES ----------------
+    // Fee structure (defined per class/term) — admin managed, everyone can read
+    match /feeStructures/{feeId} {
+      // Fee schedules are ordinary public information (every school
+      // publishes these) — the public /fee page reads this collection
+      // without requiring login, so this stays open rather than
+      // isSignedIn()-gated. Nothing sensitive (student names, payment
+      // records) lives in this collection, only class/term/amount.
+      allow read: if true;
+      allow write: if hasPerm('MANAGE_FEES', ['owner', 'admin']);
+    }
+
+    // Individual fee invoices / payment records per student
+    match /feePayments/{paymentId} {
+      allow read: if hasPerm('MANAGE_FEES', ['owner', 'admin']) || (isStudent() && resource.data.studentId == request.auth.uid);
+      // Payments are created either by an admin/owner (or a teacher granted
+      // "Manage fees") recording a manual payment directly, or via the
+      // record-payment / confirm-payment-request Netlify functions (admin
+      // SDK, bypasses these rules) after an online payment is confirmed.
+      allow create: if hasPerm('MANAGE_FEES', ['owner', 'admin']);
+      // Editing/deleting a saved payment is OWNER-ONLY (not admin — same
+      // convention as certificates/results — see components/ResultsEntryPanel.jsx)
+      // and is never allowed at all for an ONLINE payment, regardless of who's
+      // asking: an online payment is a gateway-confirmed record and must stay
+      // that way for financial integrity. Only manual (cash/cheque/bank
+      // transfer) entries can be corrected or removed.
+      allow update, delete: if isOwner() && resource.data.method != 'online';
+    }
+
+    // Fee discounts/concessions — a student can see their own (so their
+    // Fee Status due amounts reflect it), but only staff with "Manage fees"
+    // can grant one.
+    match /feeDiscounts/{discountId} {
+      allow read: if hasPerm('MANAGE_FEES', ['owner', 'admin']) || (isStudent() && resource.data.studentId == request.auth.uid);
+      allow write: if hasPerm('MANAGE_FEES', ['owner', 'admin']);
+    }
+
+    // Owner-generated online payment links (see create-payment-request.js) —
+    // a student can see their own pending/paid requests (so it shows up on
+    // their Fee Status page immediately), but requests are only ever
+    // created or marked paid server-side via the Netlify functions, using
+    // firebase-admin — never written to directly from the client, since the
+    // link's token must be server-issued to be trustworthy.
+    match /paymentRequests/{reqId} {
+      allow read: if hasPerm('MANAGE_FEES', ['owner', 'admin']) || (isStudent() && resource.data.studentId == request.auth.uid);
+      allow write: if false;
+    }
+
+    // ---------------- TRANSPORT ----------------
+    match /transportRoutes/{routeId} {
+      allow read: if isSignedIn();
+      allow write: if hasPerm('MANAGE_TRANSPORT', ['owner', 'admin']);
+    }
+
+    match /transportFees/{feeId} {
+      allow read: if hasPerm('MANAGE_TRANSPORT', ['owner', 'admin']) || (isStudent() && resource.data.studentId == request.auth.uid);
+      allow write: if hasPerm('MANAGE_TRANSPORT', ['owner', 'admin']);
+    }
+
+    // ---------------- RESULTS / EXAMS ----------------
+    match /exams/{examId} {
+      allow read: if isSignedIn();
+      allow write: if hasPerm('MANAGE_EXAMS', ['owner', 'admin']);
+    }
+
+    match /results/{resultId} {
+      // Students may only read their OWN result, and only once it has been
+      // published by an owner/admin/teacher. Unpublished marks stay hidden.
+      allow read: if isAdmin() || isTeacher()
+                  || (isStudent() && resource.data.studentId == request.auth.uid
+                      && resource.data.published == true);
+      // Was `isAdmin() || isTeacher()` — didn't check the "Enter exam marks"
+      // override, so a staff member with it revoked could still create
+      // result docs directly. New results are always created with
+      // published: false (see resultService.js upsertResult), so creating
+      // one is always an ENTER_RESULTS action.
+      allow create: if hasPerm('ENTER_RESULTS', ['owner', 'admin', 'teacher']);
+      // A draft (not yet published) result can be freely edited — including
+      // the marks themselves, and the first-time publish — by anyone with
+      // results access (owner/admin/teacher). Once a result IS published,
+      // only the owner may touch it again (edit marks, unpublish, etc.).
+      // This is what makes "a result publishes only once" a real rule and
+      // not just a UI suggestion: a teacher can't unpublish-then-refill it
+      // to get around the one-time-publish limit.
+      //
+      // The single `isAdmin() || isTeacher()` check used to cover BOTH
+      // "editing marks on a draft" and "flipping published to true" with
+      // no distinction — so revoking "Enter exam marks" OR "Publish
+      // results" individually on the Staff Permissions page only ever hid
+      // the relevant button in the UI; the write itself still succeeded
+      // either way. Now each transition requires its own permission:
+      //   - marks edit on a still-draft doc  -> ENTER_RESULTS
+      //   - draft -> published (the publish action) -> PUBLISH_RESULTS
+      allow update: if isOwner()
+                    || (resource.data.published != true
+                        && request.resource.data.published == true
+                        && hasPerm('PUBLISH_RESULTS', ['owner', 'admin', 'teacher']))
+                    || (resource.data.published != true
+                        && request.resource.data.published != true
+                        && hasPerm('ENTER_RESULTS', ['owner', 'admin', 'teacher']));
+      // Deleting a saved result is owner-only, matching the UI (see
+      // components/ResultsEntryPanel.jsx / owner/Results.jsx) — not even
+      // admin can delete a result, same convention as certificate deletion.
+      allow delete: if isOwner();
+    }
+
+    // ---------------- ATTENDANCE ----------------
+    match /attendance/{recordId} {
+      allow read: if isAdmin() || isTeacher() || (isStudent() && resource.data.studentId == request.auth.uid);
+      allow create, update: if isAdmin() || isTeacher();
+      allow delete: if isAdmin();
+    }
+
+    // ---------------- ANNOUNCEMENTS / NOTICES ----------------
+    match /announcements/{noticeId} {
+      // Signed-in users can read every notice addressed to them (as
+      // before). The public marketing site's /notice page additionally
+      // needs to read notices addressed to "everyone" WITHOUT anyone
+      // being logged in — that page only ever queries
+      // where('audience','==','all'), so this can't expose a notice
+      // targeted at students/teachers/a specific class to the public.
+      allow read: if isSignedIn() || resource.data.audience == 'all';
+      // Was `isAdmin() || isTeacher()` — that let ANY admin post/edit/delete
+      // announcements even after the owner revoked "Post announcements" for
+      // them on the Staff Permissions page (the UI hid the button, but a
+      // direct write still went through). Now checks the same per-user
+      // override as the UI, so revoking it here actually blocks the write.
+      allow create, update, delete: if hasPerm('MANAGE_ANNOUNCEMENTS', ['owner', 'admin', 'teacher']);
+    }
+
+    // ---------------- CERTIFICATES ----------------
+    match /certificates/{certId} {
+      // Teachers can read the certificates list so a teacher who's been
+      // granted "Issue certificates" (see Staff Permissions) has something
+      // to show on their own Certificates page — same read-access pattern
+      // already used for /students, /results, /attendance. Actually
+      // *issuing* one is enforced server-side, in the issue-certificate
+      // Netlify function (requirePermission('ISSUE_CERTIFICATES')), not
+      // here — this only covers reading the list.
+      allow read: if isAdmin() || isTeacher() || (isStudent() && resource.data.studentId == request.auth.uid);
+      // Certificates are only ever written by the issue-certificate
+      // Netlify function (admin SDK, bypasses these rules) — never
+      // directly from the client — so create/update stay locked down here.
+      allow create, update: if isAdmin();
+      // Deleting a certificate is owner-only (not admin, not teacher) — it's
+      // a legal/official document trail, so removing it shouldn't be an
+      // everyday admin action. See src/pages/owner/Certificates.jsx.
+      allow delete: if isOwner();
+    }
+
+    // ---------------- MESSAGES (personal owner/staff -> teacher notes) ----------------
+    // One-to-one messages, distinct from the broadcast /announcements
+    // collection above. Only the owner/admin who sent it and the one
+    // teacher it's addressed to may ever read a given message.
+    match /messages/{messageId} {
+      allow read: if isAdmin() || (isTeacher() && resource.data.recipientId == request.auth.uid);
+      allow create: if isAdmin();
+      // A teacher may only flip their own message's `read`/`readAt` fields
+      // (marking it seen) — never rewrite the sender, recipient, or body.
+      allow update: if isAdmin()
+                    || (isTeacher() && resource.data.recipientId == request.auth.uid
+                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read', 'readAt']));
+      allow delete: if isAdmin();
+    }
+
+    // ---------------- STUDENT MESSAGES (student -> owner/teacher support threads) ----------------
+    // Distinct from /messages above. `recipientTeacherIds` is resolved
+    // client-side at send time (see utils/messageRecipients.js) into the
+    // exact list of teacher uids this thread was addressed to, so the rule
+    // here is a simple membership check rather than re-deriving class/
+    // subject assignment server-side. The owner/admin can always read,
+    // reply to, or delete every thread; a teacher only if they're in
+    // `recipientTeacherIds`; a student only their own thread.
+    match /studentMessages/{messageId} {
+      allow read: if isAdmin()
+                  || (isStudent() && resource.data.studentId == request.auth.uid)
+                  || (isTeacher() && request.auth.uid in resource.data.recipientTeacherIds);
+      allow create: if isStudent() && request.resource.data.studentId == request.auth.uid;
+      // Replying only ever touches `replies` + `lastActivityAt` — nothing
+      // about who the thread is addressed to or who started it can change
+      // via an update.
+      allow update: if (isAdmin()
+                        || (isStudent() && resource.data.studentId == request.auth.uid)
+                        || (isTeacher() && request.auth.uid in resource.data.recipientTeacherIds))
+                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['replies', 'lastActivityAt']);
+      allow delete: if isAdmin()
+                    || (isStudent() && resource.data.studentId == request.auth.uid)
+                    || (isTeacher() && request.auth.uid in resource.data.recipientTeacherIds);
+    }
+
+    // ---------------- BLOG (owner-authored posts, shown on public /blogs) ----------------
+    // A published post is public (no login) so the marketing site's
+    // /blogs and /blogs/{slug} pages can read it directly; a draft is
+    // only visible inside the owner panel's list/edit views. Writing
+    // (create/edit/publish/unpublish/delete) is gated the same way every
+    // other owner-authored content type in this app is — via the
+    // MANAGE_BLOG permission (owner always passes; admin by default,
+    // unless the owner revokes it from Staff Permissions).
+    match /blogs/{blogId} {
+      allow read: if resource.data.status == 'published' || hasPerm('MANAGE_BLOG', ['owner', 'admin']);
+      allow create, update, delete: if hasPerm('MANAGE_BLOG', ['owner', 'admin']);
+    }
+
+    // ---------------- GALLERY (owner-authored photos, shown on public /gallery) ----------------
+    // Same shape/rules as BLOG above: a published photo is public (no
+    // login) so the marketing site's /gallery page can read it directly;
+    // a draft is only visible inside the owner panel's Gallery list.
+    // Photos are stored as a pasted image link (imageUrl) — there's no
+    // file upload/Storage involved, so no Storage rules are needed here.
+    match /gallery/{photoId} {
+      allow read: if resource.data.status == 'published' || hasPerm('MANAGE_GALLERY', ['owner', 'admin']);
+      allow create, update, delete: if hasPerm('MANAGE_GALLERY', ['owner', 'admin']);
+    }
+
+    // ---------------- SCHOOL SETTINGS (single config doc) ----------------
+    match /settings/{docId} {
+      allow read: if isSignedIn();
+      allow write: if isOwner();
+    }
+
+    // ---------------- PUBLIC WEBSITE: CONTACT FORM ----------------
+    // Submissions from the public /contact page. Write-only from the
+    // client on purpose — a visitor should never be able to read other
+    // people's messages — so review happens in the Firebase console (or
+    // a future admin inbox page) rather than in the app itself.
+    match /contactMessages/{msgId} {
+      allow create: if request.resource.data.keys().hasAll(['name', 'email', 'message', 'createdAt'])
+                    && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() < 200
+                    && request.resource.data.email is string && request.resource.data.email.size() < 200
+                    && request.resource.data.message is string && request.resource.data.message.size() > 0 && request.resource.data.message.size() < 4000;
+      allow read, update, delete: if isAdmin();
+    }
+
+    // ---------------- PUBLIC WEBSITE: ADMISSION INQUIRY FORM ----------------
+    // A lightweight "I'm interested" form on the public /admission page —
+    // distinct from /admissions (the staff-side admit workflow already
+    // used inside the ERP). Same public-create / admin-only-read shape as
+    // contactMessages above.
+    match /admissionInquiries/{inquiryId} {
+      allow create: if request.resource.data.keys().hasAll(['studentName', 'guardianName', 'phone', 'createdAt'])
+                    && request.resource.data.studentName is string && request.resource.data.studentName.size() > 0 && request.resource.data.studentName.size() < 200
+                    && request.resource.data.guardianName is string && request.resource.data.guardianName.size() < 200
+                    && request.resource.data.phone is string && request.resource.data.phone.size() < 40;
+      allow read, update, delete: if hasPerm('MANAGE_ADMISSIONS', ['owner', 'admin']);
+    }
+
+    // Default deny for anything not explicitly matched
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
